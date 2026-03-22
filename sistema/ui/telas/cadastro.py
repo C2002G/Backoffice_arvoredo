@@ -2,13 +2,18 @@
 Tela de Cadastro de Produtos
 """
 
+import re
 import flet as ft
 from database import (
+    get_connection,
     listar_produtos,
+    listar_registros_cadastro,
     inserir_produto,
     listar_marcas_produto,
     inserir_marca_produto,
     atualizar_quantidade_marca,
+    buscar_marca_por_produto_e_marca,
+    adicionar_historico,
 )
 from ui.componentes import COR_PRIMARIA
 
@@ -16,7 +21,24 @@ from ui.componentes import COR_PRIMARIA
 def criar_tela_cadastro(page, atualizar_fn, mudar_tela_fn):
     """Tela para cadastrar novos produtos e suas marcas"""
 
-    nome_prod = ft.TextField(label="Nome do Produto", width=300)
+    nome_prod_value = [None]
+
+    def on_nome_change(e):
+        if nome_prod.value:
+            match = re.match(r"^(.+?)\s*\(\s*\d+\s*un\s*\)$", nome_prod.value)
+            if match:
+                nome_prod_value[0] = match.group(1).strip()
+            else:
+                nome_prod_value[0] = nome_prod.value.strip()
+        else:
+            nome_prod_value[0] = None
+
+    nome_prod = ft.AutoComplete(
+        width=300,
+        suggestions=[],
+        on_change=on_nome_change,
+    )
+    nome_prod_label = ft.Text("Nome do Produto", size=11, weight="bold")
     categoria_dd = ft.Dropdown(
         label="Categoria",
         width=200,
@@ -41,8 +63,14 @@ def criar_tela_cadastro(page, atualizar_fn, mudar_tela_fn):
     msg_status = ft.Text("", color=ft.Colors.RED)
 
     def cadastrar(e):
+        nome_prod_clean = (
+            nome_prod_value[0]
+            if nome_prod_value[0]
+            else (nome_prod.value.strip() if nome_prod.value else "")
+        )
+
         if (
-            not nome_prod.value
+            not nome_prod_clean
             or not categoria_dd.value
             or not marca_nome.value
             or not validade.value
@@ -52,60 +80,91 @@ def criar_tela_cadastro(page, atualizar_fn, mudar_tela_fn):
             page.update()
             return
 
-        # Verificar se produto já existe
         produtos = listar_produtos()
         produto_existente = None
         for prod in produtos:
-            if prod["nome"].lower() == nome_prod.value.lower():
+            if prod["nome"].strip().lower() == nome_prod_clean.lower():
                 produto_existente = prod
                 break
 
-        # Se existe, usa o ID dele; senão, cria novo
         if produto_existente:
             prod_id = produto_existente["id"]
-            msg_status.value = (
-                f"✅ Adicionando marca ao produto existente: {nome_prod.value}"
-            )
+            msg_status.value = f"✅ Adicionando/atualizando produto existente: {nome_prod_clean}"
             msg_status.color = ft.Colors.GREEN
         else:
-            sucesso, msg, prod_id = inserir_produto(nome_prod.value, categoria_dd.value)
+            sucesso, msg, prod_id = inserir_produto(
+                nome_prod_clean, categoria_dd.value
+            )
             if not sucesso:
                 msg_status.value = f"❌ {msg}"
                 msg_status.color = ft.Colors.RED
                 page.update()
                 return
 
-        # Inserir marca do produto
-        sucesso2, msg2, marca_id = inserir_marca_produto(
-            prod_id,
-            codigo_marca.value or f"PROD{prod_id}",
-            marca_nome.value,
-            float(preco_un.value or 0),
-            validade.value,
-        )
+        marca_existente = buscar_marca_por_produto_e_marca(prod_id, marca_nome.value)
+        quantidade = int(qtd_marca.value or 0)
+        preco = float(preco_un.value or 0)
+        marca_id_registro = None
 
-        if sucesso2 and marca_id != -1:
-            # Atualizar quantidade
-            atualizar_quantidade_marca(marca_id, int(qtd_marca.value or 0))
-            msg_status.value = (
-                f"✅ Marca adicionada: {nome_prod.value} - {marca_nome.value}"
+        if marca_existente:
+            nova_qtd = (marca_existente["quantidade"] or 0) + quantidade
+            marca_id_registro = marca_existente["id"]
+            atualizar_quantidade_marca(marca_id_registro, nova_qtd)
+
+            conn = get_connection()
+            cursor = conn.cursor()
+            cursor.execute(
+                "UPDATE produto_marcas SET preco_unitario = ?, data_validade = ? WHERE id = ?",
+                (preco, validade.value, marca_id_registro),
             )
+            conn.commit()
+            conn.close()
+
+            msg_status.value = f"✅ Produto atualizado: {nome_prod_clean} | Marca {marca_nome.value} (+{quantidade})"
+            msg_status.color = ft.Colors.GREEN
+        else:
+            codigo = (
+                codigo_marca.value.strip()
+                if codigo_marca.value.strip()
+                else f"PROD{prod_id}"
+            )
+            sucesso2, msg2, marca_id = inserir_marca_produto(
+                prod_id,
+                codigo,
+                marca_nome.value.strip(),
+                preco,
+                quantidade,
+                validade.value,
+            )
+
+            if not sucesso2 or marca_id == -1:
+                msg_status.value = f"❌ {msg}"
+                msg_status.color = ft.Colors.RED
+                page.update()
+                return
+
+            marca_id_registro = marca_id
+            msg_status.value = f"✅ Marca adicionada: {nome_prod_clean} - {marca_nome.value.strip()} (qtd {quantidade})"
             msg_status.color = ft.Colors.GREEN
 
-            # Limpar campos
-            nome_prod.value = ""
-            categoria_dd.value = ""
-            marca_nome.value = ""
-            preco_un.value = ""
-            qtd_marca.value = "0"
-            codigo_marca.value = ""
-            validade.value = ""
+        if marca_id_registro and quantidade > 0:
+            adicionar_historico(
+                marca_id_registro,
+                "entrada",
+                quantidade,
+                "Cadastro de produto",
+            )
 
-            atualizar_fn()
-        else:
-            msg_status.value = f"❌ {msg2}"
-            msg_status.color = ft.Colors.RED
+        nome_prod.value = ""
+        nome_prod_value[0] = None
+        categoria_dd.value = ""
+        marca_nome.value = ""
+        preco_un.value = ""
+        qtd_marca.value = "0"
+        codigo_marca.value = ""
+        validade.value = ""
 
+        atualizar_fn()
         page.update()
 
     # Listar produtos
@@ -118,38 +177,52 @@ def criar_tela_cadastro(page, atualizar_fn, mudar_tela_fn):
     def atualizar_lista():
         produtos_list.controls.clear()
         produtos = listar_produtos()
-        # Ordenar produtos em ordem decrescente (últimos adicionados primeiro)
-        produtos_ordenados = sorted(produtos, key=lambda x: x["id"], reverse=True)
-        for prod in produtos_ordenados:
-            marcas = listar_marcas_produto(prod["id"])
-            marcas_texto = ", ".join(
-                [f"{m['marca']} ({m['quantidade']})" for m in marcas]
-            )
+        registros = listar_registros_cadastro()
 
+        seen_nomes = set()
+        sugestoes = []
+        for p in produtos:
+            nome_normalizado = p["nome"].strip().lower()
+            if nome_normalizado not in seen_nomes:
+                seen_nomes.add(nome_normalizado)
+                qtd = p["quantidade_total"] or 0
+                if qtd > 0:
+                    value = f"{p['nome']} ({qtd} un)"
+                else:
+                    value = p["nome"]
+                sugestoes.append(ft.AutoCompleteSuggestion(key=p["nome"], value=value))
+        
+        nome_prod.suggestions = sugestoes
+
+        for registro in registros:
             produtos_list.controls.append(
                 ft.Container(
                     content=ft.Row(
                         [
                             ft.Column(
                                 [
-                                    ft.Text(f"{prod['nome']}", weight="bold", size=14),
                                     ft.Text(
-                                        f"Categoria: {prod['categoria']}",
+                                        f"{registro['nome']} - {registro['marca']}",
+                                        weight="bold",
+                                        size=14,
+                                    ),
+                                    ft.Text(
+                                        f"Categoria: {registro['categoria']}",
                                         size=11,
                                         color=ft.Colors.GREY_700,
                                     ),
                                     ft.Text(
-                                        f"Marca: {marcas_texto}",
+                                        f"Registro: {registro['quantidade']} un adicionada(s)",
                                         size=11,
                                         color=ft.Colors.GREY_700,
                                     ),
                                     ft.Text(
-                                        f"Total: {prod['quantidade_total'] or 0} un | Valor: R$ {prod['valor_total'] or 0:.2f}",
+                                        f"Preço unitário: R$ {registro['preco_unitario'] or 0:.2f}",
                                         weight="bold",
                                         color=COR_PRIMARIA,
                                     ),
                                     ft.Text(
-                                        f"Data Registro: {prod['data_criacao'] or 'N/A'} | Validade: {', '.join([m['data_validade'] or 'N/A' for m in marcas]) if marcas else 'N/A'}",
+                                        f"Data Registro: {registro['data_hora'] or 'N/A'} | Validade: {registro['data_validade'] or 'N/A'}",
                                         size=10,
                                         color=ft.Colors.GREY_700,
                                     ),
@@ -161,7 +234,7 @@ def criar_tela_cadastro(page, atualizar_fn, mudar_tela_fn):
                                 "✏️ Editar",
                                 width=80,
                                 height=40,
-                                on_click=lambda e, pid=prod["id"]: editar_produto(pid),
+                                on_click=lambda e, pid=registro["produto_id"]: editar_produto(pid),
                             ),
                         ],
                         alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
@@ -170,6 +243,20 @@ def criar_tela_cadastro(page, atualizar_fn, mudar_tela_fn):
                     border_radius=8,
                     padding=10,
                     bgcolor=ft.Colors.WHITE,
+                )
+            )
+
+        if not registros:
+            produtos_list.controls.append(
+                ft.Container(
+                    content=ft.Text(
+                        "Nenhum registro de cadastro encontrado.",
+                        color=ft.Colors.GREY_700,
+                    ),
+                    padding=20,
+                    bgcolor=ft.Colors.WHITE,
+                    border=ft.border.all(1, ft.Colors.GREY_300),
+                    border_radius=8,
                 )
             )
         page.update()
@@ -188,7 +275,10 @@ def criar_tela_cadastro(page, atualizar_fn, mudar_tela_fn):
                     content=ft.Column(
                         [
                             ft.Text("Adicionar Novo Produto", size=18, weight="bold"),
-                            ft.Row([nome_prod, categoria_dd], wrap=True),
+                            ft.Row(
+                                [ft.Column([nome_prod_label, nome_prod]), categoria_dd],
+                                wrap=True,
+                            ),
                             ft.Row(
                                 [codigo_marca, marca_nome, preco_un, qtd_marca],
                                 wrap=True,

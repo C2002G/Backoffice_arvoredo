@@ -9,6 +9,8 @@ from database import (
     listar_marcas_produto,
     inserir_pedido,
     adicionar_item_pedido,
+    atualizar_estoque_por_venda,
+    adicionar_historico,
 )
 from ui.componentes import COR_PRIMARIA
 
@@ -139,6 +141,8 @@ def criar_tela_pedidos(page):
                 adicionar_item_pedido(
                     pedido_id, item["marca_id"], item["qtd"], item["preco"]
                 )
+                atualizar_estoque_por_venda(item["marca_id"], item["qtd"])
+                adicionar_historico(item["marca_id"], "saida", item["qtd"], "Pedido")
 
             pedido_itens.controls.clear()
             itens_pedido.clear()
@@ -146,6 +150,7 @@ def criar_tela_pedidos(page):
             total_texto.value = "Total: R$ 0,00"
             clientes_lista_dd.value = ""
             atualizar_clientes_dd()
+            atualizar_produtos_dd()
             page.update()
 
     tela = ft.Column(

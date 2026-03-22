@@ -119,6 +119,21 @@ def inicializar_db():
     conn.close()
 
 
+def buscar_marca_por_produto_e_marca(produto_id: int, marca: str):
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute(
+        """
+        SELECT * FROM produto_marcas
+        WHERE produto_id = ? AND LOWER(marca) = LOWER(?)
+        """,
+        (produto_id, marca),
+    )
+    row = cursor.fetchone()
+    conn.close()
+    return row
+
+
 # ===== FUNÇÕES DE PRODUTOS =====
 
 
@@ -140,20 +155,26 @@ def inserir_produto(nome: str, categoria: str) -> Tuple[bool, str, int]:
 
 
 def inserir_marca_produto(
-    produto_id: int, codigo: str, marca: str, preco: float, data_validade: str = ""
-) -> Tuple[bool, str]:
+    produto_id: int,
+    codigo: str,
+    marca: str,
+    preco: float,
+    quantidade: int = 0,
+    data_validade: str = "",
+) -> Tuple[bool, str, int]:
     """Insere uma marca específica de um produto"""
     try:
         conn = get_connection()
         cursor = conn.cursor()
         cursor.execute(
-            """INSERT INTO produto_marcas (produto_id, codigo, marca, preco_unitario, data_cadastro, data_validade)
-               VALUES (?, ?, ?, ?, ?, ?)""",
+            """INSERT INTO produto_marcas (produto_id, codigo, marca, preco_unitario, quantidade, data_cadastro, data_validade)
+               VALUES (?, ?, ?, ?, ?, ?, ?)""",
             (
                 produto_id,
                 codigo,
                 marca,
                 preco,
+                quantidade,
                 datetime.now().strftime("%d/%m/%Y %H:%M"),
                 data_validade,
             ),
@@ -163,7 +184,7 @@ def inserir_marca_produto(
         conn.close()
         return True, "Marca adicionada!", marca_id
     except sqlite3.IntegrityError:
-        return False, "Código já existe!"
+        return False, "Código já existe!", -1
     except Exception as e:
         return False, f"Erro: {str(e)}", -1
 
@@ -259,6 +280,36 @@ def listar_historico_marca(marca_id: int) -> List:
     historico = cursor.fetchall()
     conn.close()
     return historico
+
+
+def listar_registros_cadastro() -> List:
+    """Lista cada entrada de estoque como um registro individual de cadastro"""
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute(
+        """
+        SELECT hm.id,
+               hm.quantidade,
+               hm.data_hora,
+               hm.tipo,
+               hm.motivo,
+               p.id AS produto_id,
+               p.nome,
+               p.categoria,
+               pm.id AS marca_id,
+               pm.marca,
+               pm.preco_unitario,
+               pm.data_validade
+        FROM historico_movimentacao hm
+        JOIN produto_marcas pm ON hm.produto_marca_id = pm.id
+        JOIN produtos p ON pm.produto_id = p.id
+        WHERE LOWER(hm.tipo) = 'entrada'
+        ORDER BY hm.id DESC
+    """
+    )
+    registros = cursor.fetchall()
+    conn.close()
+    return registros
 
 
 # ===== FUNÇÕES DE CLIENTES =====
@@ -435,3 +486,118 @@ def deletar_produto(produto_id: int) -> Tuple[bool, str]:
         return True, "Produto deletado com sucesso!"
     except Exception as e:
         return False, f"Erro: {str(e)}"
+
+
+def atualizar_estoque_por_venda(marca_id: int, quantidade: int) -> Tuple[bool, str]:
+    """Atualiza (baixa) o estoque após uma venda"""
+    try:
+        conn = get_connection()
+        cursor = conn.cursor()
+
+        cursor.execute(
+            "SELECT quantidade FROM produto_marcas WHERE id = ?", (marca_id,)
+        )
+        resultado = cursor.fetchone()
+
+        if not resultado:
+            conn.close()
+            return False, "Marca não encontrada"
+
+        quantidade_atual = resultado[0]
+
+        if quantidade_atual < quantidade:
+            conn.close()
+            return False, f"Estoque insuficiente! Disponível: {quantidade_atual}"
+
+        nova_quantidade = quantidade_atual - quantidade
+        cursor.execute(
+            "UPDATE produto_marcas SET quantidade = ? WHERE id = ?",
+            (nova_quantidade, marca_id),
+        )
+        conn.commit()
+        conn.close()
+        return True, "Estoque atualizado!"
+    except Exception as e:
+        return False, f"Erro: {str(e)}"
+
+
+def obter_produto_por_id(produto_id: int) -> Optional[dict]:
+    """Obtém dados de um produto específico"""
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute("SELECT * FROM produtos WHERE id = ?", (produto_id,))
+    produto = cursor.fetchone()
+    conn.close()
+    return dict(produto) if produto else None
+
+
+def atualizar_produto(produto_id: int, nome: str, categoria: str) -> Tuple[bool, str]:
+    """Atualiza informações de um produto"""
+    try:
+        conn = get_connection()
+        cursor = conn.cursor()
+        cursor.execute(
+            "UPDATE produtos SET nome = ?, categoria = ? WHERE id = ?",
+            (nome, categoria, produto_id),
+        )
+        conn.commit()
+        conn.close()
+        return True, "Produto atualizado!"
+    except Exception as e:
+        return False, f"Erro: {str(e)}"
+
+
+def atualizar_marca(
+    marca_id: int, marca: str, preco: float, data_validade: str
+) -> Tuple[bool, str]:
+    """Atualiza informações de uma marca"""
+    try:
+        conn = get_connection()
+        cursor = conn.cursor()
+        cursor.execute(
+            "UPDATE produto_marcas SET marca = ?, preco_unitario = ?, data_validade = ? WHERE id = ?",
+            (marca, preco, data_validade, marca_id),
+        )
+        conn.commit()
+        conn.close()
+        return True, "Marca atualizada!"
+    except Exception as e:
+        return False, f"Erro: {str(e)}"
+
+
+def deletar_marca(marca_id: int) -> Tuple[bool, str]:
+    """Deleta uma marca específica"""
+    try:
+        conn = get_connection()
+        cursor = conn.cursor()
+
+        cursor.execute(
+            "DELETE FROM historico_movimentacao WHERE produto_marca_id = ?", (marca_id,)
+        )
+        cursor.execute("DELETE FROM produto_marcas WHERE id = ?", (marca_id,))
+
+        conn.commit()
+        conn.close()
+        return True, "Marca deletada!"
+    except Exception as e:
+        return False, f"Erro: {str(e)}"
+
+
+def listar_todos_produtos_com_marcas() -> List:
+    """Lista todos os produtos com todas as marcas em uma única query"""
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute(
+        """
+        SELECT p.id as produto_id, p.nome, p.categoria, p.data_criacao,
+               pm.id as marca_id, pm.codigo, pm.marca, pm.preco_unitario, 
+               pm.quantidade, pm.data_cadastro, pm.data_validade
+        FROM produtos p
+        LEFT JOIN produto_marcas pm ON p.id = pm.produto_id
+        WHERE pm.id IS NOT NULL
+        ORDER BY p.nome, pm.marca
+    """
+    )
+    produtos = cursor.fetchall()
+    conn.close()
+    return produtos

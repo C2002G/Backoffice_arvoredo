@@ -3,7 +3,16 @@ Tela de Edição Completa do Produto
 """
 
 import flet as ft
-from database import get_connection, listar_marcas_produto
+from database import (
+    get_connection,
+    listar_marcas_produto,
+    obter_produto_por_id,
+    atualizar_produto,
+    atualizar_marca,
+    deletar_marca,
+    inserir_marca_produto,
+    atualizar_quantidade_marca,
+)
 from ui.componentes import COR_PRIMARIA
 
 
@@ -164,6 +173,45 @@ def criar_tela_editar_produto(page, produto_id=None, mudar_tela_fn=None):
     # Obter marcas do produto
     marcas = listar_marcas_produto(produto_id)
 
+    # Campos para adicionar nova marca
+    novo_codigo = ft.TextField(label="Código", width=200)
+    nova_marca = ft.TextField(label="Nova Marca", width=200)
+    novo_preco = ft.TextField(label="Preço Unitário", width=150, keyboard_type="number")
+    nova_qtd = ft.TextField(label="Quantidade", width=100, keyboard_type="number", value="0")
+    nova_validade = ft.TextField(label="Validade (DD/MM/YYYY)", width=200)
+    msg_nova_marca = ft.Text("", size=12)
+
+    def adicionar_nova_marca(e):
+        if not nova_marca.value or not novo_preco.value:
+            msg_nova_marca.value = "❌ Preencha marca e preço!"
+            msg_nova_marca.color = ft.Colors.RED
+            page.update()
+            return
+
+        sucesso, msg, marca_id = inserir_marca_produto(
+            produto_id,
+            novo_codigo.value or f"PROD{produto_id}",
+            nova_marca.value,
+            float(novo_preco.value or 0),
+            nova_validade.value,
+        )
+
+        if sucesso and marca_id and marca_id != -1:
+            atualizar_quantidade_marca(marca_id, int(nova_qtd.value or 0))
+            msg_nova_marca.value = f"✅ {nova_marca.value} adicionada!"
+            msg_nova_marca.color = ft.Colors.GREEN
+            nova_marca.value = ""
+            novo_preco.value = ""
+            nova_qtd.value = "0"
+            novo_codigo.value = ""
+            nova_validade.value = ""
+            atualizar_marcas()
+        else:
+            msg_nova_marca.value = f"❌ {msg}"
+            msg_nova_marca.color = ft.Colors.RED
+
+        page.update()
+
     marcas_list = ft.Column(
         [
             ft.Text("Marcas Associadas:", size=14, weight="bold", color=COR_PRIMARIA),
@@ -187,6 +235,11 @@ def criar_tela_editar_produto(page, produto_id=None, mudar_tela_fn=None):
                             ],
                             tight=True,
                         ),
+                        ft.IconButton(
+                            ft.Icons.DELETE_OUTLINE,
+                            on_click=lambda e, mid=marca["id"], mnom=marca["marca"]: deletar_uma_marca(e, mid, mnom),
+                            tooltip="Deletar marca",
+                        ),
                     ],
                     expand=True,
                 ),
@@ -199,6 +252,70 @@ def criar_tela_editar_produto(page, produto_id=None, mudar_tela_fn=None):
         spacing=10,
         expand=True,
     )
+
+    def deletar_uma_marca(e, marca_id, marca_nome):
+        def confirmar(e2):
+            sucesso, msg = deletar_marca(marca_id)
+            if sucesso:
+                page.snack_bar = ft.SnackBar(ft.Text(f"✅ {marca_nome} deletada!"))
+                page.snack_bar.open = True
+                atualizar_marcas()
+            else:
+                page.snack_bar = ft.SnackBar(ft.Text(f"❌ {msg}"))
+                page.snack_bar.open = True
+            dlg.open = False
+            page.update()
+
+        dlg = ft.AlertDialog(
+            title=ft.Text(f"Deletar '{marca_nome}'?"),
+            content=ft.Text("Essa marca será removida permanentemente."),
+            actions=[
+                ft.TextButton("Cancelar", on_click=lambda e: (setattr(dlg, "open", False), page.update())),
+                ft.TextButton("Deletar", on_click=confirmar, style=ft.ButtonStyle(color=ft.Colors.RED)),
+            ],
+        )
+        page.dialog = dlg
+        dlg.open = True
+        page.update()
+
+    def atualizar_marcas():
+        marcas_atuais = listar_marcas_produto(produto_id)
+        marcas_list.controls = [
+            ft.Text("Marcas Associadas:", size=14, weight="bold", color=COR_PRIMARIA),
+        ] + [
+            ft.Container(
+                content=ft.Row(
+                    [
+                        ft.Column(
+                            [
+                                ft.Text(marca["marca"], weight="bold", size=12),
+                                ft.Text(
+                                    f"Preço: R$ {marca['preco_unitario']:.2f}",
+                                    size=11,
+                                ),
+                                ft.Text(f"Qtd: {marca['quantidade']}", size=11),
+                                ft.Text(
+                                    f"Validade: {marca['data_validade'] or 'N/A'}",
+                                    size=11,
+                                ),
+                            ],
+                            tight=True,
+                        ),
+                        ft.IconButton(
+                            ft.Icons.DELETE_OUTLINE,
+                            on_click=lambda e, mid=marca["id"], mnom=marca["marca"]: deletar_uma_marca(e, mid, mnom),
+                            tooltip="Deletar marca",
+                        ),
+                    ],
+                    expand=True,
+                ),
+                padding=10,
+                bgcolor=ft.Colors.GREY_100,
+                border_radius=5,
+            )
+            for marca in marcas_atuais
+        ]
+        page.update()
 
     tela = ft.Container(
         content=ft.Column(
@@ -227,6 +344,28 @@ def criar_tela_editar_produto(page, produto_id=None, mudar_tela_fn=None):
                         campo_categoria,
                     ],
                     spacing=15,
+                ),
+                ft.Divider(),
+                ft.Text("Adicionar Nova Marca", size=14, weight="bold", color=COR_PRIMARIA),
+                ft.Card(
+                    content=ft.Container(
+                        content=ft.Column(
+                            [
+                                ft.Row([novo_codigo, nova_marca, novo_preco, nova_qtd], wrap=True),
+                                ft.Row([nova_validade], wrap=True),
+                                ft.ElevatedButton(
+                                    "➕ Adicionar Marca",
+                                    on_click=adicionar_nova_marca,
+                                    color=ft.Colors.WHITE,
+                                    bgcolor=COR_PRIMARIA,
+                                    height=40,
+                                ),
+                                msg_nova_marca,
+                            ],
+                            spacing=10,
+                        ),
+                        padding=15,
+                    )
                 ),
                 ft.Divider(),
                 ft.Container(

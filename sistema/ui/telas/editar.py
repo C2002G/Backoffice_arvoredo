@@ -15,14 +15,10 @@ from ui.componentes import COR_PRIMARIA
 def criar_tela_editar(page, mudar_tela_fn=None):
     """Tela para editar produtos com tabela tipo explorer"""
 
-    # Estado da tabela
-    estado_tabela = {
-        "ordem_coluna": None,
-        "crescente": True,
-        "linhas_selecionadas": set(),
-        "ultima_clicada": None,
-        "todos_dados": [],
-    }
+    sort_column_index = None
+    sort_ascending = True
+    linhas_selecionadas = set()
+    todos_dados = []
 
     def get_dados_tabela():
         """Retorna lista de dados para a tabela"""
@@ -48,45 +44,27 @@ def criar_tela_editar(page, mudar_tela_fn=None):
 
         return dados
 
-    def ordenar_dados(dados, coluna, crescente=True):
-        """Ordena dados pela coluna especificada"""
-        map_colunas = {
-            "Nome": "nome",
-            "Marca": "marca",
-            "Valor": "valor",
-            "Categoria": "categoria",
-            "Estoque": "estoque",
-            "Validade": "validade",
-            "Data Registro": "data_registro",
-        }
-
-        chave = map_colunas.get(coluna, "nome")
-
+    def ordenar_dados(dados, coluna_index, crescente=True):
+        """Ordena dados pelo índice da coluna"""
+        colunas_ordenacao = ["nome", "marca", "valor", "categoria", "estoque", "validade", "data_registro"]
+        if coluna_index is None or coluna_index >= len(colunas_ordenacao):
+            return dados
+        
+        chave = colunas_ordenacao[coluna_index]
+        
         if chave == "valor":
-            return sorted(
-                dados,
-                key=lambda x: float(x[chave]),
-                reverse=not crescente,
-            )
+            return sorted(dados, key=lambda x: float(x[chave] or 0), reverse=not crescente)
         elif chave == "estoque":
-            return sorted(
-                dados,
-                key=lambda x: int(x[chave]),
-                reverse=not crescente,
-            )
+            return sorted(dados, key=lambda x: int(x[chave] or 0), reverse=not crescente)
         else:
-            return sorted(
-                dados,
-                key=lambda x: str(x[chave]).lower(),
-                reverse=not crescente,
-            )
+            return sorted(dados, key=lambda x: str(x[chave] or "").lower(), reverse=not crescente)
 
     def abrir_editor(indice):
         """Abre modal para editar o produto"""
-        if indice >= len(estado_tabela["todos_dados"]):
+        if indice >= len(todos_dados):
             return
 
-        item = estado_tabela["todos_dados"][indice]
+        item = todos_dados[indice]
         marca_id = item["marca_id"]
         marca_nome = item["marca"]
         preco = item["valor"]
@@ -190,83 +168,81 @@ def criar_tela_editar(page, mudar_tela_fn=None):
         dlg.open = True
         page.update()
 
-    def criar_tabela():
-        """Cria a tabela com as linhas de dados"""
-        dados = get_dados_tabela()
-        estado_tabela["todos_dados"] = dados
+    tabela_container = ft.Column([], expand=True)
+    tabela_ref = None
 
-        if estado_tabela["ordem_coluna"]:
-            dados = ordenar_dados(
-                dados, estado_tabela["ordem_coluna"], estado_tabela["crescente"]
-            )
-            estado_tabela["todos_dados"] = dados
+    def handle_sort(e: ft.DataColumnSortEvent):
+        """Callback de ordenação quando usuário clica no cabeçalho"""
+        nonlocal sort_column_index, sort_ascending, tabela_ref
+        sort_column_index = e.column_index
+        sort_ascending = e.ascending
+        dados_ordenados = ordenar_dados(todos_dados.copy(), sort_column_index, sort_ascending)
+        linhas_selecionadas.clear()
+        criar_tabela_ui(dados_ordenados)
 
-        def ordenar_coluna(nome_coluna):
-            """Alterna ordenação da coluna"""
-            if estado_tabela["ordem_coluna"] == nome_coluna:
-                estado_tabela["crescente"] = not estado_tabela["crescente"]
-            else:
-                estado_tabela["ordem_coluna"] = nome_coluna
-                estado_tabela["crescente"] = True
-            atualizar_tabela()
+    def criar_tabela_ui(dados=None):
+        """Cria/recarrega a tabela na interface"""
+        nonlocal tabela_ref
+        if dados is None:
+            dados = get_dados_tabela()
+        
+        if sort_column_index is not None:
+            dados = ordenar_dados(dados.copy(), sort_column_index, sort_ascending)
 
         colunas = [
             ft.DataColumn(
                 ft.Text("Nome", weight="bold", size=11),
-                on_sort=lambda e: ordenar_coluna("Nome"),
+                on_sort=handle_sort,
             ),
             ft.DataColumn(
                 ft.Text("Marca", weight="bold", size=11),
-                on_sort=lambda e: ordenar_coluna("Marca"),
+                on_sort=handle_sort,
             ),
             ft.DataColumn(
                 ft.Text("Valor", weight="bold", size=11),
                 numeric=True,
-                on_sort=lambda e: ordenar_coluna("Valor"),
+                on_sort=handle_sort,
             ),
             ft.DataColumn(
                 ft.Text("Categoria", weight="bold", size=11),
-                on_sort=lambda e: ordenar_coluna("Categoria"),
+                on_sort=handle_sort,
             ),
             ft.DataColumn(
                 ft.Text("Estoque", weight="bold", size=11),
                 numeric=True,
-                on_sort=lambda e: ordenar_coluna("Estoque"),
+                on_sort=handle_sort,
             ),
             ft.DataColumn(
                 ft.Text("Validade", weight="bold", size=11),
-                on_sort=lambda e: ordenar_coluna("Validade"),
+                on_sort=handle_sort,
             ),
             ft.DataColumn(
                 ft.Text("Data Registro", weight="bold", size=11),
-                on_sort=lambda e: ordenar_coluna("Data Registro"),
+                on_sort=handle_sort,
             ),
         ]
 
         linhas = []
         for idx, item in enumerate(dados):
+            produto_id_capturado = item["produto_id"]
 
-            def abrir_produto_completo(e, produto_id=item["produto_id"]):
-                """Abre página de edição do produto completo"""
+            def abrir_produto_completo(e, pid=produto_id_capturado):
                 from ui.telas.editar_produto import criar_tela_editar_produto
-
                 conteudo = page.data.get("conteudo")
                 if conteudo:
                     conteudo.controls.clear()
                     conteudo.controls.append(
                         criar_tela_editar_produto(
-                            page, produto_id=produto_id, mudar_tela_fn=mudar_tela_fn
+                            page, produto_id=pid, mudar_tela_fn=mudar_tela_fn
                         )
                     )
                     page.update()
 
             def handle_selection(e, indice=idx):
-                """Handler para seleção de linhas"""
                 if e.control.selected:
-                    estado_tabela["linhas_selecionadas"].add(indice)
+                    linhas_selecionadas.add(indice)
                 else:
-                    estado_tabela["linhas_selecionadas"].discard(indice)
-                estado_tabela["ultima_clicada"] = indice
+                    linhas_selecionadas.discard(indice)
 
             linhas.append(
                 ft.DataRow(
@@ -275,7 +251,6 @@ def criar_tela_editar(page, mudar_tela_fn=None):
                             ft.TextButton(
                                 item["nome"],
                                 on_click=abrir_produto_completo,
-                                style=ft.ButtonStyle(color=COR_PRIMARIA),
                             )
                         ),
                         ft.DataCell(ft.Text(item["marca"], size=11)),
@@ -285,12 +260,12 @@ def criar_tela_editar(page, mudar_tela_fn=None):
                         ft.DataCell(ft.Text(item["validade"], size=11)),
                         ft.DataCell(ft.Text(item["data_registro"], size=11)),
                     ],
-                    selected=idx in estado_tabela["linhas_selecionadas"],
-                    on_select_change=lambda e, indice=idx: handle_selection(e, indice),
+                    selected=idx in linhas_selecionadas,
+                    on_select_change=handle_selection,
                 )
             )
 
-        tabela = ft.DataTable(
+        tabela_ref = ft.DataTable(
             columns=colunas,
             rows=linhas,
             border=ft.border.all(1, ft.Colors.GREY_300),
@@ -300,45 +275,42 @@ def criar_tela_editar(page, mudar_tela_fn=None):
             heading_row_height=50,
             data_row_max_height=40,
             width=1200,
-            horizontal_lines=ft.CrossAxisAlignment.START,
+            sort_column_index=sort_column_index,
+            sort_ascending=sort_ascending,
         )
-
-        return tabela
+        
+        tabela_container.controls = [tabela_ref]
+        page.update()
 
     def atualizar_tabela():
         """Atualiza a tabela na tela"""
-        tabela_container.content = criar_tabela()
-        page.update()
+        criar_tabela_ui()
 
-    tabela_container = ft.Column(
-        [criar_tabela()],
-        scroll="auto",
-        expand=True,
-    )
+    criar_tabela_ui()
 
     def editar_selecionadas(e):
         """Edita as linhas selecionadas"""
-        if not estado_tabela["linhas_selecionadas"]:
+        if not linhas_selecionadas:
             page.snack_bar = ft.SnackBar(ft.Text("❌ Selecione pelo menos uma linha"))
             page.snack_bar.open = True
             page.update()
             return
 
-        indice = min(estado_tabela["linhas_selecionadas"])
+        indice = min(linhas_selecionadas)
         abrir_editor(indice)
 
     def deletar_selecionadas(e):
         """Deleta as linhas selecionadas"""
-        if not estado_tabela["linhas_selecionadas"]:
+        if not linhas_selecionadas:
             page.snack_bar = ft.SnackBar(ft.Text("❌ Selecione pelo menos uma linha"))
             page.snack_bar.open = True
             page.update()
             return
 
-        indices = sorted(estado_tabela["linhas_selecionadas"], reverse=True)
+        indices = sorted(linhas_selecionadas, reverse=True)
         for indice in indices:
-            if indice < len(estado_tabela["todos_dados"]):
-                item = estado_tabela["todos_dados"][indice]
+            if indice < len(todos_dados):
+                item = todos_dados[indice]
                 marca_id = item["marca_id"]
                 try:
                     conn = get_connection()
@@ -359,7 +331,7 @@ def criar_tela_editar(page, mudar_tela_fn=None):
         )
         page.snack_bar.open = True
 
-        estado_tabela["linhas_selecionadas"].clear()
+        linhas_selecionadas.clear()
         atualizar_tabela()
 
     info_texto = ft.Text(
