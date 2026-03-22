@@ -1,13 +1,11 @@
 """
 Tela de Clientes/Fiados
 """
+
 import flet as ft
-from database import (
-    inserir_cliente,
-    listar_clientes,
-    listar_pedidos_cliente,
-)
+from database import inserir_cliente, listar_clientes, listar_pedidos_cliente
 from ui.componentes import COR_PRIMARIA
+
 
 def criar_tela_clientes(page):
     """Tela para gerenciar clientes e fiados"""
@@ -20,38 +18,13 @@ def criar_tela_clientes(page):
     msg_status = ft.Text("", color=ft.Colors.RED)
     clientes_lista = ft.ListView(spacing=10, expand=True)
 
-    def cadastrar_cliente(e):
-        if not nome_cli.value:
-            msg_status.value = "❌ Digite o nome do cliente!"
-            msg_status.color = ft.Colors.RED
-            page.update()
-            return
-
-        sucesso, msg, _ = inserir_cliente(
-            nome_cli.value, apelido_cli.value, cpf_cli.value, fiando_check.value
-        )
-
-        if sucesso:
-            msg_status.value = f"✅ Cliente cadastrado: {nome_cli.value}"
-            msg_status.color = ft.Colors.GREEN
-            nome_cli.value = ""
-            apelido_cli.value = ""
-            cpf_cli.value = ""
-            fiando_check.value = False
-            atualizar_clientes()
-        else:
-            msg_status.value = f"❌ {msg}"
-            msg_status.color = ft.Colors.RED
-
-        page.update()
-
-    def atualizar_clientes():
+    def atualizar_clientes(e=None):
         clientes_lista.controls.clear()
         clientes = listar_clientes()
 
         for cliente in clientes:
             pedidos = listar_pedidos_cliente(cliente["id"])
-            fiado_tag = "🔴 FIADO" if cliente["fiando"] else "✅ Pago"
+            fiado_tag = "FIADO" if cliente["fiando"] else "Pago"
 
             clientes_lista.controls.append(
                 ft.Container(
@@ -59,9 +32,7 @@ def criar_tela_clientes(page):
                         [
                             ft.Column(
                                 [
-                                    ft.Text(
-                                        f"{cliente['nome']}", weight="bold", size=14
-                                    ),
+                                    ft.Text(f"{cliente['nome']}", weight="bold", size=14),
                                     ft.Text(
                                         f"Apelido: {cliente['apelido'] or '-'} | CPF: {cliente['cpf'] or '-'}",
                                         size=10,
@@ -71,11 +42,7 @@ def criar_tela_clientes(page):
                                         f"Pedidos: {len(pedidos)} | Status: {fiado_tag}",
                                         size=10,
                                         weight="bold",
-                                        color=(
-                                            COR_PRIMARIA
-                                            if cliente["fiando"]
-                                            else ft.Colors.GREEN
-                                        ),
+                                        color=COR_PRIMARIA if cliente["fiando"] else ft.Colors.GREEN,
                                     ),
                                 ],
                                 spacing=3,
@@ -94,11 +61,47 @@ def criar_tela_clientes(page):
 
         page.update()
 
+    def cadastrar_cliente(e):
+        if not nome_cli.value:
+            msg_status.value = "Digite o nome do cliente."
+            msg_status.color = ft.Colors.RED
+            page.update()
+            return
+
+        sucesso, msg, _ = inserir_cliente(
+            nome_cli.value, apelido_cli.value, cpf_cli.value, fiando_check.value
+        )
+
+        if sucesso:
+            msg_status.value = f"Cliente cadastrado: {nome_cli.value}"
+            msg_status.color = ft.Colors.GREEN
+            nome_cli.value = ""
+            apelido_cli.value = ""
+            cpf_cli.value = ""
+            fiando_check.value = False
+            atualizar_clientes()
+        else:
+            msg_status.value = f"Erro: {msg}"
+            msg_status.color = ft.Colors.RED
+
+        page.update()
+
     atualizar_clientes()
 
     tela = ft.Column(
         [
-            ft.Text("👥 Clientes / Fiados", size=22, weight="bold", color=COR_PRIMARIA),
+            ft.Row(
+                [
+                    ft.Text("Clientes / Fiados", size=22, weight="bold", color=COR_PRIMARIA),
+                    ft.ElevatedButton(
+                        "Refresh",
+                        on_click=atualizar_clientes,
+                        color=ft.Colors.WHITE,
+                        bgcolor=COR_PRIMARIA,
+                    ),
+                ],
+                alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+            ),
             ft.Divider(),
             ft.Card(
                 content=ft.Container(
@@ -108,7 +111,7 @@ def criar_tela_clientes(page):
                             ft.Row([nome_cli, apelido_cli, cpf_cli], wrap=True),
                             fiando_check,
                             ft.ElevatedButton(
-                                "➕ Cadastrar Cliente",
+                                "Cadastrar Cliente",
                                 on_click=cadastrar_cliente,
                                 color=ft.Colors.WHITE,
                                 bgcolor=COR_PRIMARIA,

@@ -8,6 +8,8 @@ from database import inicializar_db
 from ui.componentes import criar_header, COR_PRIMARIA, COR_SECUNDARIA
 from ui.telas.cadastro import criar_tela_cadastro
 from ui.telas.editar import criar_tela_editar
+from ui.telas.cozinha import criar_tela_cozinha
+from ui.telas.sangria import criar_tela_sangria
 from ui.telas.vendas import criar_tela_vendas
 from ui.telas.clientes import criar_tela_clientes
 from ui.telas.pedidos import criar_tela_pedidos
@@ -57,6 +59,8 @@ def main(page: ft.Page):
 
     telas["cadastro"] = tela_cadastro
     telas["editar"] = criar_tela_editar(page, mudar_tela)
+    telas["cozinha"] = criar_tela_cozinha(page)
+    telas["sangria"] = criar_tela_sangria(page)
     telas["vendas"] = criar_tela_vendas(page)
     telas["clientes"] = criar_tela_clientes(page)
     telas["pedidos"] = criar_tela_pedidos(page)

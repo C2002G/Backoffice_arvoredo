@@ -4,20 +4,21 @@ Componentes compartilhados e estilos globais
 
 import flet as ft
 
-# ===== CORES GLOBAIS =====
-COR_PRIMARIA = "#2d8f4c"  # Verde Arvoredo
+COR_PRIMARIA = "#2d8f4c"
 COR_PRIMARIA_ESCURA = "#1f6336"
 COR_SECUNDARIA = "#f5f5f5"
 
 
 def criar_header(page, mudar_tela_fn):
-    """Cria o header fixo com abas de navegação"""
+    """Cria o header fixo com abas de navegacao"""
     botoes = {
-        "📦 Cadastrar": "cadastro",
-        "✏️ Editar": "editar",
-        "📊 Vendas": "vendas",
-        "👥 Clientes": "clientes",
-        "📋 Pedidos": "pedidos",
+        "Cadastrar": "cadastro",
+        "Editar": "editar",
+        "Cozinha": "cozinha",
+        "Sangria": "sangria",
+        "Vendas": "vendas",
+        "Clientes": "clientes",
+        "Pedidos": "pedidos",
     }
 
     botoes_row = ft.Row(
@@ -36,13 +37,13 @@ def criar_header(page, mudar_tela_fn):
         wrap=True,
     )
 
-    header = ft.Container(
+    return ft.Container(
         content=ft.Column(
             [
                 ft.Row(
                     [
                         ft.Text(
-                            "🌳 ARVOREDO - Sistema de Estoque",
+                            "ARVOREDO - Sistema de Estoque",
                             size=24,
                             weight="bold",
                             color=ft.Colors.WHITE,
@@ -57,5 +58,3 @@ def criar_header(page, mudar_tela_fn):
         padding=15,
         border_radius=10,
     )
-
-    return header

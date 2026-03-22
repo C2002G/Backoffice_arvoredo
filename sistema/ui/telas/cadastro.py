@@ -185,12 +185,9 @@ def criar_tela_cadastro(page, atualizar_fn, mudar_tela_fn):
             nome_normalizado = p["nome"].strip().lower()
             if nome_normalizado not in seen_nomes:
                 seen_nomes.add(nome_normalizado)
-                qtd = p["quantidade_total"] or 0
-                if qtd > 0:
-                    value = f"{p['nome']} ({qtd} un)"
-                else:
-                    value = p["nome"]
-                sugestoes.append(ft.AutoCompleteSuggestion(key=p["nome"], value=value))
+                sugestoes.append(
+                    ft.AutoCompleteSuggestion(key=p["nome"], value=p["nome"])
+                )
         
         nome_prod.suggestions = sugestoes
 
